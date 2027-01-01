@@ -1,0 +1,55 @@
+/* the sheets of forms.js: every size is in the units of the real sheet (200 to the inch), the whole sheet is scaled */
+.lapd-paper{display:grid;gap:18px;width:100%;color-scheme:light}
+.lapd-paper .leaf{position:relative;overflow:hidden;background:#fdfdfb;box-shadow:0 1px 3px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.18)}
+.lapd-paper .pg{position:absolute;left:0;top:0;width:1700px;height:2200px;transform-origin:0 0;color:#111;font-family:Arial,"Liberation Sans",Helvetica,sans-serif;line-height:1}
+.lapd-paper .pg *{box-sizing:border-box;margin:0}
+.lapd-paper .b{position:absolute;border:2px solid #333;pointer-events:none}
+.lapd-paper .b.thick{border-width:3px;border-color:#111}
+.lapd-paper .b.grey{background:#c4c4c4}
+.lapd-paper .b.ink{background:#111}
+.lapd-paper .ln{position:absolute;background:#333}
+.lapd-paper .t{position:absolute;white-space:pre;line-height:1.15;pointer-events:none}
+.lapd-paper .fine .t{-webkit-text-stroke:.25px #111}
+.lapd-paper .bold{font-weight:700}.lapd-paper .ital{font-style:italic}
+.lapd-paper .v{position:absolute;display:block;border:0;border-radius:0;background:none;padding:0;min-width:0;min-height:0;font:22px/1.2 Arial,"Liberation Sans",Helvetica,sans-serif;color:#0d1f55;white-space:nowrap;overflow:hidden;text-transform:none;letter-spacing:0;box-shadow:none;outline:0;resize:none;appearance:none}
+.lapd-paper div.v{display:flex;flex-direction:column;justify-content:flex-end}
+.lapd-paper div.v[style*="center"]{text-align:center}
+.lapd-paper .v.wrap{display:block;white-space:pre-wrap}
+.lapd-paper .ck{position:absolute;display:block;border:2px solid #222;border-radius:0;background:#fff;padding:0;min-width:0;min-height:0}
+.lapd-paper .ck.on{background:linear-gradient(45deg,transparent 46%,#0d1f55 46%,#0d1f55 54%,transparent 54%),linear-gradient(-45deg,transparent 46%,#0d1f55 46%,#0d1f55 54%,transparent 54%),#fff}
+.lapd-paper .w{position:absolute;white-space:pre;font:26px/32px "Times New Roman","Liberation Serif",Times,serif;color:#111}
+.lapd-paper .w.hd{text-decoration:underline;text-underline-offset:3px}
+.lapd-paper .goods{position:absolute;font:21px/25px Arial,"Liberation Sans",Helvetica,sans-serif;color:#0d1f55;white-space:pre}
+.lapd-paper.is-edit .v:not(div){background:rgba(30,90,200,.055);cursor:text}
+.lapd-paper.is-edit .v:not(div):hover{background:rgba(30,90,200,.11)}
+.lapd-paper.is-edit .v:not(div):focus{background:#fff6c9!important;color:#0d1f55!important;outline:2px solid #1c4fb0;outline-offset:0;z-index:3}
+.lapd-paper.is-edit .ck{cursor:pointer}
+.lapd-paper.is-edit .ck:hover{background-color:#e6edfb}
+.lapd-paper.is-edit .ck:focus-visible{outline:3px solid #1c4fb0;outline-offset:1px}
+.lapd-paper .flow{position:absolute;display:flex;flex-direction:column}
+.lapd-paper .items{display:grid;border-bottom:2px dashed #b9c3da;padding-bottom:6px;margin-bottom:10px!important}
+.lapd-paper .items .v{position:static;height:32px;padding:0 7px;font-size:21px}
+.lapd-paper .story{display:block;width:calc(100% - 36px);margin:0 18px!important;border:0;border-radius:0;background:rgba(30,90,200,.04);padding:4px 0;min-height:300px;resize:none;overflow:hidden;outline:0;box-shadow:none;font:26px/32px "Times New Roman","Liberation Serif",Times,serif;color:#111;text-transform:none;letter-spacing:0}
+.lapd-paper .story:focus{background:#fffdf2!important;color:#111!important;outline:2px solid #1c4fb0}
+.lapd-paper .known{position:absolute;z-index:9;display:grid;background:#fff;border:2px solid #1c4fb0;box-shadow:0 8px 22px rgba(0,0,0,.3)}
+.lapd-paper .known button{border:0;border-radius:0;background:#fff;color:#0d1f55;font:22px/1.2 Arial,Helvetica,sans-serif;text-align:left;padding:10px 12px;min-height:0;cursor:pointer;white-space:nowrap}
+.lapd-paper .known button:hover{background:#e6edfb}
+@media print{.lapd-paper{gap:0}.lapd-paper .leaf{box-shadow:none;break-after:page}}
+
+/* the writing desk around it */
+.wr{position:absolute;inset:0;display:flex;flex-direction:column;background:#767c86;font:14px/1.3 Arial,"Liberation Sans",Helvetica,sans-serif;color:#16181c;text-align:left}
+.wr *{box-sizing:border-box}
+.wr-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:7px 10px;background:#1f3350;color:#fff}
+.wr-tabs{display:flex;flex:0 1 auto;flex-wrap:wrap;gap:3px}
+.wr-bar button{border:1px solid #6f86a6;border-radius:0;background:#2c4568;color:#fff;font:inherit;font-size:13px;min-height:32px;padding:5px 8px;cursor:pointer;text-transform:none}
+.wr-bar button:hover{background:#3a5985}
+.wr-bar button:disabled{opacity:.5}
+.wr-bar button:focus-visible,.wr-call:focus-visible{outline:2px solid #ffd84d;outline-offset:1px}
+.wr-bar .wr-tabs button.on{background:#fdfdfb;color:#16181c;font-weight:700}
+.wr-bar button.wr-file{background:#1c8a3a;border-color:#7bd092;font-weight:700}
+.wr-call{flex:0 1 210px;min-width:110px;height:32px;border:1px solid #6f86a6;border-radius:0;background:#fdfdfb;color:#16181c;font:inherit;padding:0 6px}
+.wr-err{flex:1;min-width:10px;color:#ffc9c2;font-weight:700}
+.wr-name{font-size:16px}
+.wr-page{flex:1;overflow:auto;padding:16px}
+.wr-page .lapd-paper{max-width:1180px;min-width:860px;margin:0 auto}
+.wr-page::-webkit-scrollbar{width:14px;height:14px}.wr-page::-webkit-scrollbar-thumb{background:#c3c8d0;border:3px solid #767c86}

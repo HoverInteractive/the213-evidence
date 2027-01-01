@@ -4,10 +4,13 @@
   const LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1";
   const API = (LOCAL ? "http://localhost:8213" : "https://apply.the213.org") + "/apply";
   const $ = (id) => document.getElementById(id);
-  const main = $("main"), nav = $("nav"), who = $("who"), toastBox = $("toast");
-  let S = null, show = "open", kind = "all", folk = "all", desk = "reports";
+  const root = $("main"), nav = $("nav"), who = $("who"), toastBox = $("toast"), find = $("find");
+  let main = root;                               // where a page draws itself: the page, next to the list of cases, or the flap over it
+  let S = null, kind = "all", folk = "all", desk = "reports";
   let held = false, table_ = {};                 // somebody moves something on a board; how far he was zoomed in and where (by case)
-  let shown = null, title = "", view = null, back = false;   // the page on the screen (its hash), the evidence open over it, and whether somebody goes back to a list
+  let shown = null, title = "", view = null, flap = null, bench = null;   // the page on the screen (its hash); over it a piece of evidence and a sheet; the photos on the page itself
+  let depth = 0;                                 // how many steps somebody is away from the page under the sheet
+  const picked = {}, folded = { arrest: true, cold: true, closed: true };    // the photo somebody was looking at (by case); which lists are shut
   const pos = {};                                // how far down each page was
 
   // ---------- helpers ----------
@@ -27,12 +30,12 @@
   const time = (t) => (t ? clock.format(new Date(t * 1000)).replace(",", "") : "");
   const many = (n, one, more) => `${n} ${n === 1 ? one : more || one + "s"}`;
 
-  const KIND = { blood: "Blood swab", cheek: "Cheek swab", body: "Swab from a body", vehicle: "Vehicle", photo: "Photo", casing: "Casings", print: "Lifted fingerprints", hand: "Fingerprints taken", gun: "Gun", still: "Camera still", tool: "Cast of tool marks", bar: "Tool" };
+  const KIND = { blood: "Blood swab", cheek: "Cheek swab", body: "Swab from a body", vehicle: "Vehicle", photo: "Photo", casing: "Casings", print: "Lifted fingerprints", hand: "Fingerprints taken", gun: "Gun", still: "Camera still", shoe: "Lifted shoe print", sole: "Shoe prints taken", tool: "Cast of tool marks", bar: "Tool" };
   const COLOR = { BLK: "BLACK", WHI: "WHITE", SIL: "SILVER", GRY: "GRAY", RED: "RED", BLU: "BLUE", GRN: "GREEN", YEL: "YELLOW", ORG: "ORANGE", BRO: "BROWN", BGE: "BEIGE", PLE: "PURPLE" };
   const STATUS = { scene: ["At the scene"], bagged: ["Sealed"], lab: ["At the lab", "wait"], done: ["Result", "ok"] };
   const CASE = { open: "wait", arrest: "ok", cold: "", closed: "" };
   const tag = (text, kind) => el("span", { class: "tag" + (kind ? ` tag-${kind}` : "") }, text);
-  const atLab = (e) => !e.car && !["photo", "hand", "still"].includes(e.kind);
+  const atLab = (e) => !e.car && !["photo", "hand", "still", "sole"].includes(e.kind);
   const stateTag = (e) => atLab(e) && STATUS[e.status] && tag(...STATUS[e.status]);
   const listed = (a) => a.map((x, i) => (i ? x.charAt(0).toLowerCase() + x.slice(1) : x)).join(", ");
   const roleTag = (role) => tag(role, { Suspect: "bad", Arrested: "bad", Victim: "ok" }[role]);
@@ -47,11 +50,12 @@
     : e.kind === "print" ? ofPrints(e.result.prints, matched(e), "Matches") : e.kind === "gun" ? (e.result.same.length ? `Fired the casings in ${e.result.same.join(", ")}` : "No casings on file") + (matched(e).length ? `, prints of ${matched(e).join(", ")}` : "")
     : e.kind === "tool" ? (e.result.tool ? `Made with the ${(e.result.label || "tool").toLowerCase()} in ${e.result.tool}` : e.result.same.length ? `Same tool as in ${e.result.same.join(", ")}` : "No tool on file made these marks")
     : e.kind === "bar" ? (e.result.same.length ? `Left the marks in ${e.result.same.join(", ")}` : "No marks from this tool on file")
+    : e.kind === "shoe" ? (e.result.name ? `Shoes of ${e.result.name}` : e.result.same.length ? `Same shoes as in ${e.result.same.join(", ")}` : "No shoes on file left this print")
     : e.kind === "cheek" ? `DNA profile of ${e.result.name || "this person"} is on file`
     : e.result.name ? `Matches ${e.result.name}` : `No match on file, unknown ${SEX[e.result.sex] || "person"}`);
   const carName = (v) => [COLOR[v.color] || v.color, v.model].filter(Boolean).join(" ") || "Vehicle";
   const places = (e) => [...new Set(e.prints.flatMap((p) => p.where))];
-  const what = (e) => (e.car ? carName(e.car) : e.gun ? `${e.gun.label}, ${e.gun.serial}` : e.kind === "casing" ? `${many(e.count || 1, "casing")}, ${e.cal}` : e.kind === "print" ? [e.from && carName(e.from), listed(places(e))].filter(Boolean).join(": ") : e.kind === "hand" ? e.name : e.kind === "still" ? e.cam : e.kind === "tool" ? e.spot : e.tool ? e.tool.label : null);
+  const what = (e) => (e.car ? carName(e.car) : e.gun ? `${e.gun.label}, ${e.gun.serial}` : e.kind === "casing" ? `${many(e.count || 1, "casing")}, ${e.cal}` : e.kind === "print" ? e.spot || [e.from && carName(e.from), listed(places(e))].filter(Boolean).join(": ") : ["hand", "sole"].includes(e.kind) ? [e.name, e.size && `size ${e.size}`].filter(Boolean).join(", ") : e.kind === "still" ? e.cam : e.kind === "shoe" ? [e.spot, `size ${e.size}`].filter(Boolean).join(", ") : e.spot ? e.spot : e.tool ? e.tool.label : null);
   const headline = (e) => what(e) || KIND[e.kind] || "Evidence";
   const src = (e, i) => `${API}/portal/evidence-photo?no=${e.no}&i=${i || 1}&v=${e.photo}`;
   const look = (text) => `#lookup/${encodeURIComponent(text)}`;
@@ -84,6 +88,7 @@
 
   function picture(e, i) {
     if (!e.photo && e.kind !== "gun" && e.prints.length) return el("div", { class: "shot card-of" }, e.prints.slice(0, 2).map((x) => fingerprint(x.seed, x.touch)));
+    if (!e.photo && ["shoe", "sole"].includes(e.kind)) return el("div", { class: "shot sole-of" }, el("img", { src: "assets/img/shoe.webp", alt: "Shoe print", draggable: "false" }));
     if (!e.photo && e.gun) return el("div", { class: "shot serial-of" }, el("span", {}, e.gun.serial, el("small", {}, e.gun.label)));
     const p = el("div", { class: "shot" }, e.photo ? "" : "No photo");
     if (e.photo) {
@@ -145,31 +150,56 @@
   const HOUSE = "459 PC Burglary";
   const GUESS = [[/BFMV/, "459 PC Burglary from a vehicle"], [/459/, HOUSE], [/GTA|10851|STOLEN/, "10851 VC Stolen vehicle"], [/211/, "211 PC Robbery"], [/215/, "215 PC Carjacking"], [/187|HOMICIDE/, "187 PC Homicide"], [/SHOT|SHOOT|245|STAB/, "245 PC Assault with a deadly weapon"], [/BODY|DEAD/, "Death investigation"], [/451|ARSON/, "451 PC Arson"]];
   function newCase(items = [], report) {
-    const list = items.map(piece), first = list.at(-1), call = report?.type || list.map((e) => e.call).find(Boolean) || "";
+    const list = items.map(piece), first = list.at(-1), call = (report && kindOf(report)) || list.map((e) => e.call).find(Boolean) || "";
     const line = (k) => new RegExp(`^${k}: (.+)$`, "m").exec(report?.text || "")?.[1];
-    const guess = (report && /BURGLARY/.test(report.type) ? HOUSE : GUESS.find(([rx]) => rx.test(call.toUpperCase()))?.[1]) || (list.some((e) => e.car) ? "459 PC Burglary from a vehicle" : S.offenses[0]);
+    const guess = (report && /BURGLARY(?! FROM (A )?(VEH|MOTOR))/.test(kindOf(report)) ? HOUSE : GUESS.find(([rx]) => rx.test(call.toUpperCase()))?.[1]) || (list.some((e) => e.car) ? "459 PC Burglary from a vehicle" : S.offenses[0]);
     ask("Open a case", "Open case", (d, b) => act({ action: "open", items, ...(report ? { report: report.dr } : {}), ...d }, b),
-      field("Offense", select("type", S.offenses, guess)), field("Place", input("place", { value: line("LOCATION") || first?.place || "", required: true, maxlength: 120 })),
+      field("Offense", select("type", S.offenses, guess)), field("Place", input("place", { value: (report && placeOf(report)) || first?.place || "", required: true, maxlength: 120 })),
       !report && !list.some((e) => e.inc) && field("Incident number", input("incident", { placeholder: "PD27010100000012", maxlength: 24 })),
-      field("What happened", el("textarea", { name: "summary", rows: 5, maxlength: 8000 }, [line("OCCURRED") && `Between ${line("OCCURRED").replace(" TO ", " and ")}.`, line("ENTRY") && `Entry: ${line("ENTRY").toLowerCase()}.`].filter(Boolean).join(" "))));
+      field("What happened", el("textarea", { name: "summary", rows: 5, maxlength: 8000 }, [report?.f?.occ ? `Between ${report.f.occ.replace(" - ", " and ")}.` : line("OCCURRED") && `Between ${line("OCCURRED").replace(" TO ", " and ")}.`, (report?.f?.poe || line("ENTRY")) && `Entry: ${(report?.f?.poe || line("ENTRY")).toLowerCase()}.`, report?.f?.mo && upper(report.f.mo.toLowerCase())].filter(Boolean).join(" "))));
   }
 
   const told = (list) => S.cad.reports.find((r) => r.inc && list.some((e) => e.inc === r.inc) && !caseFor(r));
-  function casesPage() {
-    const loose = new Map();
-    for (const e of S.evidence) if (e.scene && !caseWith(e)) loose.set(e.scene, [...(loose.get(e.scene) || []), e]);
-    const seen = [...loose.values()].slice(0, 12).map(told);
-    const fresh = S.cad.reports.filter((r) => /BURGLARY/.test(r.type) && !caseFor(r) && !seen.includes(r)).slice(0, 8);
-    const tabs = [["open", "Open"], ["arrest", "Cleared by arrest"], ["cold", "Cold"], ["closed", "Closed"]], some = S.cases.filter((c) => c.status === show);
-    main.replaceChildren(el("div", { class: "title" }, el("h1", {}, "Cases"), el("button", { class: "btn", type: "button", onclick: () => newCase() }, "Open a case")),
-      ...(loose.size ? [el("h2", { class: "sec" }, "Not in a case yet"), el("div", { class: "loose" }, [...loose.values()].slice(0, 12).map((list) => {
-        const e = list.at(-1), r = told(list), shown = [...list].reverse().sort((a, b) => !!b.photo - !!a.photo).slice(0, 4);
-        return el("article", {}, el("div", { class: "strip", "data-list": nos(list) }, shown.map((x) => el("a", { href: `#${x.no}`, "aria-label": x.no }, picture(x)))),
-          el("div", { class: "in" }, el("div", {}, el("b", {}, e.place || "Unknown place"), el("small", {}, [time(e.at), many(list.length, "item"), e.call].filter(Boolean).join(", ")), r && [el("br"), el("small", {}, "Report ", toReport(r.dr))]), small("Open a case", () => newCase(list.map((x) => x.no), r))));
-      }))] : []),
-      ...(fresh.length ? [el("h2", { class: "sec" }, "Reports without a case"), el("div", { class: "box" }, fresh.map((r) => el("div", { class: "row is-mid" }, el("div", {}, el("b", {}, toReport(r.dr)), el("p", {}, [plain(r.type), /^LOCATION: (.+)$/m.exec(r.text)?.[1], time(r.at)].filter(Boolean).join(", "))), small("Open a case", () => newCase([], r)))))] : []),
-      el("div", { class: "tabs" }, tabs.map(([k, label]) => el("button", { type: "button", "aria-pressed": String(k === show), onclick: () => { show = k; casesPage(); } }, `${label} (${S.cases.filter((c) => c.status === k).length})`))),
-      some.length ? table(some) : none("No cases here."));
+  function loose() {
+    const out = new Map();
+    for (const e of S.evidence) if (e.scene && !caseWith(e)) out.set(e.scene, [...(out.get(e.scene) || []), e]);
+    return out;
+  }
+  const mine = (c) => !!S.me.cid && c.lead?.cid === S.me.cid;
+  // the left side: what isn't in a case yet, and every case
+  function railOf(at) {
+    const scenes = [...loose()].slice(0, 20), seen = scenes.map(([, l]) => told(l)), fresh = S.cad.reports.filter((r) => /BURGLARY|^INVESTIGATIVE/.test(kindOf(r)) && !caseFor(r) && !seen.some((x) => x && (x === r || (x.inc && x.inc === r.inc)))).slice(0, 8);
+    const pick = (href, heading, sub, extra, pics) => el("a", { class: "pick", href: `#${href}`, "aria-current": href === at ? "true" : null }, pics, el("b", {}, heading, extra), sub.filter(Boolean).map((t) => el("small", {}, t)));
+    const part = (heading, n, kids) => n > 0 && [el("h2", {}, heading, el("i", {}, n)), ...kids];
+    return [el("button", { class: "btn btn-small rail-new", type: "button", onclick: () => newCase() }, "Open a case"),
+      part("Not in a case yet", scenes.length + fresh.length, [...scenes.map(([id, l]) => { const e = l.at(-1); return pick(`scene/${id}`, e.place || "Unknown place", [e.call, [time(e.at), many(l.length, "item")].join(", ")], null, el("span", { class: "mini" }, [...l].reverse().sort((a, b) => !!b.photo - !!a.photo).slice(0, 3).map((x) => picture(x)))); }),
+        ...fresh.map((r) => pick(`report/${r.dr}`, placeOf(r) || dr(r.dr), [plain(r.type), `Report ${dr(r.dr)}`]))]),
+      ...Object.entries(S.statuses).map(([k, label]) => {
+        const some = S.cases.filter((c) => c.status === k).sort((a, b) => mine(b) - mine(a)), rows = () => some.map((c) => pick(c.id, `DR ${c.id}`, [c.type, [c.place, c.lead?.name].filter(Boolean).join(", ")]));
+        if (!some.length) return null;
+        if (!(k in folded)) return part(label, some.length, rows());
+        const d = el("details", { open: !folded[k] || some.some((c) => c.id === at) }, el("summary", {}, label, el("i", {}, some.length)), rows());
+        d.addEventListener("toggle", () => { folded[k] = !d.open; });
+        return d;
+      })];
+  }
+  // what somebody sees first: his own case, else the newest
+  const first = () => (S.cases.find((c) => c.status === "open" && mine(c)) || S.cases.find((c) => c.status === "open"))?.id || (loose().size ? `scene/${[...loose().keys()][0]}` : S.cases[0]?.id);
+  function work(at) {
+    const on = at === "cases" ? first() : at, top = root.querySelector(".rail")?.scrollTop || 0, rail = el("aside", { class: "rail", "aria-label": "Cases" }, railOf(on)), mid = el("div", { class: "mid" });
+    root.replaceChildren(el("div", { class: `work${at === "cases" ? " is-list" : ""}` }, rail, mid));
+    rail.scrollTop = top;
+    main = mid;
+    const c = S.cases.find((x) => x.id === on?.split("/")[0]), l = on?.startsWith("scene/") && S.evidence.filter((e) => e.scene === on.slice(6));
+    if (c) casePage(c); else if (l && l.length) caseWith(l[0]) && !l.some((e) => !caseWith(e)) ? casePage(caseWith(l[0])) : scenePage(l.filter((e) => !caseWith(e))); else main.append(none("No cases yet."));
+    return c;
+  }
+  const up = () => el("a", { class: "back is-narrow", href: "#cases" }, "← All cases");
+  function scenePage(list) {
+    const e = list.at(-1), r = told(list), i = S.cad.calls.find((x) => list.some((y) => y.inc === x.num)), b = makeBench(list, null, e.scene);
+    main.replaceChildren(up(), el("section", { class: "case-head" }, el("div", { class: "top" }, el("h1", {}, e.place || "Unknown place"), tag("Not in a case yet", "wait"), el("div", { class: "actions" }, el("button", { class: "btn btn-small", type: "button", onclick: () => newCase(list.map((x) => x.no), r) }, "Open a case"))), facts([["First found", time(e.at)], ["Call", e.call], ["Incident", e.inc && toCall(e.inc)], ["Officers", [...new Set(list.map((x) => x.by))].join(", ")]])), b.el,
+      i && callBox(i), ...S.cad.reports.filter((x) => x === r || (x.inc && list.some((e) => e.inc === x.inc) && !caseFor(x))).map(reportBox));
+    bench = b;
   }
   const table = (list) => el("div", { class: "table-box" }, el("table", { class: "table" }, el("thead", {}, el("tr", {}, ["DR number", "Offense", "Detective", "In the case", "Opened"].map((h) => el("th", {}, h)))),
     el("tbody", {}, list.map((c) => el("tr", { onclick: (e) => { if (!e.target.closest("a")) location.hash = c.id; } }, el("td", {}, el("a", { class: "dr", href: `#${c.id}` }, c.id)), el("td", {}, c.type, el("small", {}, c.place)), el("td", {}, c.lead?.name || el("span", { class: "muted" }, "Nobody")),
@@ -189,7 +219,7 @@
   function namesOf(c) {
     const have = new Set(c.people.map((p) => p.name)), out = new Map();
     const add = (name, why, role) => { if (name && !have.has(name) && !out.has(name)) out.set(name, { name, why, role }); };
-    for (const e of c.items.map(piece)) if (e?.result?.name && e.kind !== "cheek") add(e.result.name, `DNA match, ${e.no}`, "Suspect");
+    for (const e of c.items.map(piece)) if (e?.result?.name && e.kind !== "cheek") add(e.result.name, `${e.kind === "shoe" ? "Shoe print" : "DNA match"}, ${e.no}`, "Suspect");
     for (const e of c.items.map(piece)) if (e?.result) for (const name of matched(e)) add(name, e.gun ? `Fingerprint on the gun, ${e.no}` : `Fingerprint match, ${e.no}`, "Suspect");
     for (const v of carsOf(c)) add(v.owner, `Registered owner of ${v.plate}`, "Victim");
     for (const p of S.cad.property) if (p.hit && reportsOf(c).some((r) => r.dr === p.hit)) add(p.who, `Pawned ${p.text || p.key}`, "Suspect");
@@ -199,8 +229,8 @@
   // Other cases with the same blood, person or plate in them
   function related(c) {
     const out = new Map(), add = (o, why) => { if (o && o !== c && !c.links.includes(o.id)) out.set(o.id, [...new Set([...(out.get(o.id) || []), why])]); };
-    for (const e of c.items.map(piece)) for (const no of e?.result?.same || []) { const x = piece(no); if (x) add(caseWith(x), e.gun ? "same gun" : ["tool", "bar"].includes(e.kind) ? "same tool" : "same DNA"); }
-    for (const e of c.items.map(piece)) { const x = e?.result?.tool && piece(e.result.tool); if (x) add(caseWith(x), "same tool"); }
+    for (const e of c.items.map(piece)) for (const no of e?.result?.same || []) { const x = piece(no); if (x) add(caseWith(x), e.gun ? "same gun" : ["tool", "bar"].includes(e.kind) ? "same tool" : e.kind === "shoe" ? "same shoes" : "same DNA"); }
+    for (const e of c.items.map(piece)) { const x = e?.result?.tool && piece(e.result.tool); if (x) add(caseWith(x), e.kind === "shoe" ? "same shoes" : "same tool"); }
     for (const e of c.items.map(piece)) {
       for (const g of e?.result?.guns || []) for (const no of [g.gun, ...g.same]) { const x = no && piece(no); if (x) add(caseWith(x), "same gun"); }
       for (const p of e?.result?.prints || []) for (const no of p.same) { const x = piece(no); if (x) add(caseWith(x), "same fingerprints"); }
@@ -237,31 +267,54 @@
     const noteForm = el("form", {}, write, el("div", { class: "form-end", style: "margin-top:10px" }, el("button", { class: "btn btn-small", type: "submit" }, "Add note")));
     noteForm.addEventListener("submit", (e) => { e.preventDefault(); act({ action: "note", id: c.id, text: write.value }, noteForm.querySelector("button")); });
 
-    main.replaceChildren(el("a", { class: "back", href: "#cases" }, "← All cases"),
-      el("section", { class: "case-head" }, el("div", { class: "top" }, el("h1", {}, `DR ${c.id}`), caseTag(c)), el("h2", {}, c.type),
-        facts([["Place", c.place], ["Detective", c.lead ? `${c.lead.name}, ${c.lead.serial}` : "Nobody yet"], ["Incident", c.incs.length > 0 && c.incs.map((n, i) => [i ? ", " : "", toCall(n)])], ["Opened", `${time(c.at)}, ${c.by.name}`]]),
-        el("div", { class: "actions" }, el("a", { class: "btn btn-small", href: `#${c.id}/board` }, "Board"), S.me.supervisor ? small("Assign", assign) : S.me.cid && !c.lead && small("Take this case", (b) => act({ action: "lead", id: c.id, cid: S.me.cid }, b)), c.may && [small("Edit", edit), small("Status", status)])),
+    const calls = c.incs.map((n) => S.cad.calls.find((i) => i.num === n)).filter(Boolean), b = items.length ? makeBench(items, c, c.id) : null, cork = el("section", { class: "box is-cork" });
+    main.replaceChildren(up(),
+      el("section", { class: "case-head" }, el("div", { class: "top" }, el("h1", {}, `DR ${c.id}`), caseTag(c), el("h2", {}, c.type),
+        el("div", { class: "actions" }, S.me.supervisor ? small("Assign", assign) : S.me.cid && !c.lead && small("Take this case", (b) => act({ action: "lead", id: c.id, cid: S.me.cid }, b)), c.may && [small("Edit", edit), small("Status", status)], free.length > 0 && small("Add evidence", pick), items.length > 0 && small("Board", () => cork.scrollIntoView({ behavior: "smooth" })))),
+        facts([["Place", c.place], ["Detective", c.lead ? `${c.lead.name}, ${c.lead.serial}` : "Nobody yet"], ["Incident", c.incs.length > 0 && c.incs.map((n, i) => [i ? ", " : "", toCall(n)])], ["Opened", `${time(c.at)}, ${c.by.name}`]])),
+      b ? b.el : box("Evidence", null, none("Nothing in this case yet.")),
       el("div", { class: "cols" },
         el("div", {},
-          box("What happened", null, c.summary ? el("p", { class: "write" }, c.summary) : none("Nothing written yet.")),
-          ...reportsOf(c).map((r) => box("Report", el("span", { class: "muted" }, toReport(r.dr)), el("p", { class: "write is-typed" }, r.text))),
-          box("Evidence", free.length > 0 && small("Add evidence", pick), items.length ? el("div", { class: "items", "data-list": nos(items) }, items.map((e) => card(e, true))) : none("Nothing in this case yet.")),
-          box("Notes and timeline", null, noteForm, el("ul", { class: "feed" }, feed.map((f) => el("li", { class: f.cls || null }, el("time", {}, time(f.at)), ...f.body))))),
+          c.summary && box("What happened", null, el("p", { class: "write" }, c.summary)),
+          box("Notes and timeline", null, noteForm, feedOf(feed))),
         el("div", {},
+          box("People", small("Add a person", () => personForm(c)), c.people.map((p) => personRow(c, p)), !c.people.length && !names.length && none("Nobody yet."),
+            names.length > 0 && el("div", { class: "maybe" }, names.map((n) => el("div", { class: "row" }, face(n.name), el("div", {}, el("b", {}, man(n.name)), wanted(n.name) && tag("Wanted", "bad"), el("p", {}, n.why)), small("Add", () => personForm(c, { name: n.name, role: n.role })))))),
           ...gone(c),
-          box("People", small("Add a person", () => personForm(c)),
-            c.people.map((p) => el("div", { class: "row" }, face(p.name), el("div", {}, el("b", {}, man(p.name)), roleTag(p.role), wanted(p.name) && tag("Wanted", "bad"), (p.dob || p.phone || S.people[p.name]?.dob) && el("p", {}, [(p.dob || S.people[p.name]?.dob) && `Born ${p.dob || S.people[p.name].dob}`, p.phone].filter(Boolean).join(", ")), p.text && el("p", {}, p.text),
-              el("p", {}, word("Change", () => personForm(c, p)), c.may && [" · ", word("Take out", (b) => act({ action: "personRemove", id: c.id, pid: p.id }, b))])))), !c.people.length && !names.length && none("Nobody yet."),
-            names.length > 0 && el("div", { class: "maybe" }, names.map((n) => el("div", { class: "row" }, el("div", {}, el("b", {}, man(n.name)), el("p", {}, n.why)), small("Add", () => personForm(c, { name: n.name, role: n.role })))))),
-          box("Vehicles", small("Add a vehicle", addCar), cars.length ? cars.map((v) => el("div", { class: "row" }, plate(v.plate), el("div", {}, el("b", {}, v.no ? el("a", { href: `#${v.no}` }, v.name) : v.name || "Vehicle"), v.hot && el("p", { class: "hot" }, v.hot), v.wrong.length > 0 && el("p", {}, listed(v.wrong)), v.owner && el("p", {}, "Registered to ", man(v.owner)), v.text && el("p", {}, v.text),
+          (cars.length > 0 || c.may) && box("Vehicles", small("Add a vehicle", addCar), cars.length ? cars.map((v) => el("div", { class: "row" }, plate(v.plate), el("div", {}, el("b", {}, v.no ? el("a", { href: `#${v.no}` }, v.name) : v.name || "Vehicle"), v.hot && el("p", { class: "hot" }, v.hot), v.wrong.length > 0 && el("p", {}, listed(v.wrong)), v.owner && el("p", {}, "Registered to ", man(v.owner)), v.text && el("p", {}, v.text),
             v.vid && c.may && el("p", {}, word("Take out", (b) => act({ action: "carRemove", id: c.id, vid: v.vid }, b)))))) : none("None yet.")),
+          ...calls.map(callBox),
           (c.links.length > 0 || rel.length > 0) && box("Connected cases", null, c.links.map((id) => S.cases.find((o) => o.id === id)).filter(Boolean).map((o) => el("div", { class: "row" }, el("div", {}, el("a", { class: "dr", href: `#${o.id}` }, o.id), caseTag(o), el("p", {}, `${o.type}, ${o.place}`)), c.may && word("Remove", (b) => act({ action: "unlink", id: c.id, to: o.id }, b)))),
-            rel.length > 0 && el("div", { class: "maybe" }, rel.map(({ c: o, why }) => el("div", { class: "row" }, el("div", {}, el("a", { class: "dr", href: `#${o.id}` }, o.id), el("p", {}, `${o.type}: ${why.join(", ")}`)), small("Link", (b) => act({ action: "link", id: c.id, to: o.id }, b)))))))));
+            rel.length > 0 && el("div", { class: "maybe" }, rel.map(({ c: o, why }) => el("div", { class: "row" }, el("div", {}, el("a", { class: "dr", href: `#${o.id}` }, o.id), el("p", {}, `${o.type}: ${why.join(", ")}`)), small("Link", (b) => act({ action: "link", id: c.id, to: o.id }, b)))))))),
+      ...reportsOf(c).map(reportBox), items.length > 0 && cork);
+    bench = b;
+    if (items.length) boardPage(c, cork);
   }
+  let whole = null;                              // the case whose timeline somebody opened in full
+  function feedOf(feed) {
+    const list = el("ul", { class: "feed" }), rows = feed.map((f) => el("li", { class: f.cls || null }, el("time", {}, time(f.at)), ...f.body)), key = shown;
+    list.append(...(whole === key || rows.length < 9 ? rows : rows.slice(0, 8)));
+    return [list, list.children.length < rows.length && el("p", {}, word(`Show all ${rows.length}`, (b) => { whole = key; b.parentElement.remove(); list.append(...rows.slice(8)); }))];
+  }
+  // somebody in a case: everything that is known, nobody has to open anything for it
+  function personRow(c, p) {
+    const r = S.people[p.name] || {}, P = personOf(p.name), ties = P.items.filter((x) => c.items.includes(x.e.no)), other = P.cases.filter((x) => x.c !== c);
+    return el("div", { class: "row is-man" }, face(p.name), el("div", {}, el("b", {}, man(p.name)), roleTag(p.role), wanted(p.name) && tag("Wanted", "bad"),
+      el("p", {}, [(p.dob || r.dob) && `Born ${p.dob || r.dob}`, p.phone || r.phone, r.ol && `License ${r.ol}`, r.addr?.replace(/,.*/, "")].filter(Boolean).join(", ")),
+      (r.warrants || []).map((w) => el("p", { class: "hot" }, ["Warrant: " + w.offense, w.bail && `bail $${w.bail.toLocaleString("en-US")}`].filter(Boolean).join(", "))), (r.alerts || []).map((a) => el("p", { class: "hot" }, a.text)),
+      ties.length > 0 && el("p", { class: "told" }, ties.map((x, i) => [i ? ", " : "", `${x.why.join(", ")} `, el("a", { href: `#${x.e.no}` }, x.e.no)])),
+      other.length > 0 && el("p", {}, "Also in ", other.map((x, i) => [i ? ", " : "", el("a", { href: `#${x.c.id}` }, x.c.id), ` (${x.p.role.toLowerCase()})`])),
+      p.text && el("p", { class: "told" }, p.text), el("p", {}, word("Change", () => personForm(c, p)), c.may && [" · ", word("Take out", (b) => act({ action: "personRemove", id: c.id, pid: p.id }, b))])));
+  }
+  const reportBox = (r) => { const b = box(plain(r.type), el("span", { class: "muted" }, toReport(r.dr)), paper(r)); b.classList.add("is-paper"); return b; };
+  const callBox = (i) => box("Call", el("span", { class: "muted" }, toCall(i.num)), el("b", {}, i.type), live(i), el("p", { class: "muted" }, [i.loc, time(i.at), i.units.join(", ")].filter(Boolean).join(", ")), i.from && el("p", {}, "Called in by ", i.from.name?.includes(" ") && S.names.includes(i.from.name) ? man(i.from.name) : i.from.name, i.from.phone && `, ${i.from.phone}`), i.text && el("p", { class: "write is-typed" }, i.text));
+  const paper = (r) => { const p = LAPDForms.paper({ ...r, ...stamp(r.at) }); p.addEventListener("click", () => p.classList.toggle("is-big")); return el("div", { class: "desk-paper" }, p); };
+  const stamp = (at) => { const d = at ? new Date(at * 1000).toLocaleString("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).split(", ") : ["", ""]; return { date: d[0], time: d[1].replace(/^24/, "00") }; };
+  const kindOf = (r) => `${r.type} ${r.f?.crime || ""}`.trim(), placeOf = (r) => r.f?.loc || r.f?.aloc || /^LOCATION: (.+)$/m.exec(r.text || "")?.[1];
 
   // ---------- evidence ----------
 
-  const KINDS = [["all", "All", () => true], ["swabs", "Swabs", (e) => ["blood", "cheek", "body"].includes(e.kind)], ["cars", "Vehicles", (e) => !!e.car], ["prints", "Fingerprints", (e) => ["print", "hand"].includes(e.kind)], ["guns", "Guns and casings", (e) => ["gun", "casing"].includes(e.kind)], ["tools", "Tool marks", (e) => ["tool", "bar"].includes(e.kind)], ["photos", "Photos", (e) => e.kind === "photo"], ["stills", "Camera stills", (e) => e.kind === "still"], ["lab", "At the lab", (e) => e.status === "lab"], ["done", "Results", (e) => !!e.result]];
+  const KINDS = [["all", "All", () => true], ["swabs", "Swabs", (e) => ["blood", "cheek", "body"].includes(e.kind)], ["cars", "Vehicles", (e) => !!e.car], ["prints", "Fingerprints", (e) => ["print", "hand"].includes(e.kind)], ["guns", "Guns and casings", (e) => ["gun", "casing"].includes(e.kind)], ["shoes", "Shoe prints", (e) => ["shoe", "sole"].includes(e.kind)], ["tools", "Tool marks", (e) => ["tool", "bar"].includes(e.kind)], ["photos", "Photos", (e) => e.kind === "photo"], ["stills", "Camera stills", (e) => e.kind === "still"], ["lab", "At the lab", (e) => e.status === "lab"], ["done", "Results", (e) => !!e.result]];
   function evidencePage() {
     const some = S.evidence.filter(KINDS.find((k) => k[0] === kind)[2]);
     const groups = new Map();
@@ -271,7 +324,7 @@
     main.replaceChildren(el("div", { class: "title" }, el("h1", {}, "Evidence")), el("div", { class: "tabs" }, KINDS.map(([k, label, f]) => el("button", { type: "button", "aria-pressed": String(k === kind), onclick: () => { kind = k; evidencePage(); } }, `${label} (${S.evidence.filter(f).length})`))),
       ...(some.length ? [...groups].map(([k, list]) => {
         const c = caseWith(list[0]), e = list.at(-1);
-        return el("section", { class: "group" }, el("div", { class: "head" }, c ? el("h2", {}, el("a", { href: `#${c.id}` }, `DR ${c.id}`), el("small", {}, `${c.type}, ${c.place}`)) : k ? el("h2", {}, e.place || "Unknown place", el("small", {}, [time(e.at), e.call].filter(Boolean).join(", "))) : el("h2", {}, "Other evidence"),
+        return el("section", { class: "group" }, el("div", { class: "head" }, c ? el("h2", {}, el("a", { href: `#${c.id}` }, `DR ${c.id}`), el("small", {}, `${c.type}, ${c.place}`)) : k ? el("h2", {}, el("a", { href: `#scene/${k}` }, e.place || "Unknown place"), el("small", {}, [time(e.at), e.call].filter(Boolean).join(", "))) : el("h2", {}, "Other evidence"),
           c ? caseTag(c) : k && small("Open a case", () => { const l = S.evidence.filter((x) => x.scene === k && !caseWith(x)); newCase(l.map((x) => x.no), told(l)); })), el("div", { class: "grid", "data-list": nos(list) }, list.map((x) => card(x, false, c ? c.place : e.place))));
       }) : [none("No evidence yet.")]));
   }
@@ -280,91 +333,119 @@
 
   const FINGER = ["Thumb", "Index finger", "Middle finger", "Ring finger", "Little finger"];
   const numbers = (l) => l.map((no, k) => [k ? ", " : "", el("a", { href: `#${no}` }, no)]);
-  // what there is to look at: its photos, else the fingerprints, else the gun
-  const frames = (e) => [...Array.from({ length: e.photo ? Math.max(1, e.photos || 1) : 0 }, (_, i) => ({ e, photo: i + 1 })), ...(e.prints.length || !e.photo ? [{ e }] : [])];
   function lifts(e) {
     const of = (i) => e.result?.prints[i];
     return el("div", { class: "lifts" }, e.prints.map((p, i) => el("figure", {}, fingerprint(p.seed, p.touch), el("figcaption", {}, el("b", {}, e.kind === "hand" ? FINGER[i] : e.gun ? "On the gun" : listed(p.where)),
       e.result && (of(i)?.name ? ["Matches ", man(of(i).name)] : "No match on file"), of(i)?.same.length > 0 && el("div", {}, "Same person: ", numbers(of(i).same))))));
   }
   function stage(f) {
-    if (!f.photo) return f.e.prints.length ? lifts(f.e) : f.e.gun ? picture(f.e) : el("p", {}, "No photo");
+    if (!f.photo) return f.e.prints.length ? lifts(f.e) : f.e.gun || ["shoe", "sole"].includes(f.e.kind) ? picture(f.e) : el("p", {}, "No photo");
     const img = el("img", { src: src(f.e, f.photo), alt: `Photo ${f.photo} of ${f.e.no}`, draggable: "false" });
     const aim = (m) => { const b = img.getBoundingClientRect(), k = img.classList.contains("near") ? 2.4 : 1; if (k === 1) img.style.transformOrigin = `${((m.clientX - b.left) / b.width) * 100}% ${((m.clientY - b.top) / b.height) * 100}%`; };
     img.addEventListener("click", (m) => { aim(m); img.classList.toggle("near"); });
     img.addEventListener("error", () => img.replaceWith(el("p", {}, "No photo")));
     return img;
   }
-  function details(e) {
-    const c = caseWith(e), open = S.cases.filter((o) => o.status === "open"), v = e.car || e.from, lab = atLab(e);
-    const steps = [["Collected", e.at], ["Photographed", e.photo], ["Sealed in a bag", e.bagAt], ["Received by the lab", e.labAt], ["Result", e.doneAt]].filter(([k, t]) => t || (k !== "Photographed" || (e.status === "scene" && e.kind !== "print")) && (k !== "Sealed in a bag" || !e.gun));
+  // one piece next to its photo: what it is, what the lab says, and where it went
+  function pieceOf(e, c, home) {
+    const v = e.car || e.from, open = S.cases.filter((o) => o.status === "open"), own = caseWith(e);
+    const same = (heading, l) => l.length > 0 && el("p", {}, `${heading} `, numbers(l));
     const join = () => ask("Add to a case", "Add", (d, b) => act({ action: "add", id: d.id, items: [e.no] }, b), field("Case", select("id", open.map((o) => ({ value: o.id, label: `${o.id}, ${o.type}, ${o.place}` })))));
-    const same = (heading, l) => l.length > 0 && [el("p", {}, heading), el("div", { class: "same" }, l.map((no) => el("a", { href: `#${no}` }, no)))];
-    const guns = e.result?.guns.length > 0 && e.result.guns.map((g, i) => el("div", { class: "row" }, el("div", {}, el("b", {}, e.result.guns.length > 1 ? `Gun ${i + 1}, ${many(g.n, "casing")}` : g.gun ? g.label : "Unknown gun"), g.gun && el("p", {}, [e.result.guns.length > 1 && `${g.label}, `, el("a", { class: "serial", href: look(g.serial) }, g.serial), ", ", el("a", { href: `#${g.gun}` }, g.gun)]),
-      g.same.length > 0 && el("p", {}, "Also fired the casings in ", numbers(g.same)), !g.gun && !g.same.length && el("p", {}, "Nothing else from this gun on file."))));
-    return [lab && box("Lab result", null, el("p", { class: e.result ? "result" : "muted" }, e.result ? result(e) : e.status === "lab" ? "At the lab" : "Not sent to the lab"), e.result && same(e.gun ? "Casings from this gun" : e.kind === "tool" ? "Same tool" : e.kind === "bar" ? "Marks of this tool" : "Same DNA profile", e.result.same), e.result?.tool && same("The tool", [e.result.tool]), guns),
-          box("Case", null, c ? el("div", { class: "row" }, el("div", {}, el("a", { class: "dr", href: `#${c.id}` }, c.id), caseTag(c), el("p", {}, `${c.type}, ${c.place}`)), c.may && word("Take out", (b) => act({ action: "remove", id: c.id, no: e.no }, b)))
-            : el("div", { class: "actions" }, small("Open a case", () => newCase([e.no])), open.length > 0 && small("Add to a case", join))),
-          e.gun && box("Gun", null, facts([["Type", e.gun.label], ["Serial number", el("a", { class: "serial", href: look(e.gun.serial) }, e.gun.serial)], ["Ammunition", e.gun.cal], ["In the computer", e.gun.file], e.gun.hot && ["Status", e.gun.hot]]), e.gun.back && none(`Given back ${time(e.gun.back)}`)),
-          v && box(e.from ? "Lifted from" : "Vehicle", null, el("div", { class: "row" }, plate(v.plate), el("div", {}, el("b", {}, carName(v)), v.hot && el("p", { class: "hot" }, v.hot), v.owner && el("p", {}, "Registered to ", man(v.owner)), v.reg && el("p", {}, `Registration ${v.reg.toLowerCase()}`))),
-            v.wrong?.length > 0 && el("div", { class: "row" }, el("ul", { class: "wrong" }, v.wrong.map((w) => el("li", {}, w))))),
-          box(v || e.gun ? "Details" : KIND[e.kind] || "Evidence", null, facts([["Item number", e.no], e.n && ["Marker", e.n], e.cal && ["Casings", `${e.count}, ${e.cal}`], e.cam && ["Camera", e.cam], e.spot && ["Found on", e.spot], e.tool && ["Tool", e.tool.label], ["Incident", e.inc && toCall(e.inc)], ["Call", e.call], e.name && ["Person", man(e.name)], ["Place", e.place && link(e.place)], ["Officer", e.by], ["Serial number", e.serial]])),
-          lab && box("Chain of custody", null, el("ol", { class: "steps" }, steps.map(([k, t]) => el("li", { class: t ? "done" : null }, k, el("span", {}, time(t))))))].filter(Boolean);
+    const guns = (e.result?.guns || []).map((g, i) => el("p", {}, e.result.guns.length > 1 && `Gun ${i + 1}, ${many(g.n, "casing")}: `, g.gun ? [`${g.label}, `, el("a", { class: "serial", href: look(g.serial) }, g.serial), ", ", el("a", { href: `#${g.gun}` }, g.gun)] : "unknown gun", g.same.length > 0 && [", also fired the casings in ", numbers(g.same)]));
+    const went = [["Found", e.at], ["photo", e.photo], ["sealed", e.bagAt], ["at the lab", e.labAt], ["result", e.doneAt]].filter(([, t]) => t).map(([k, t], i, l) => `${k} ${i && time(t).slice(0, 10) === time(l[i - 1][1]).slice(0, 10) ? time(t).slice(11) : time(t)}`).join(", ");
+    return el("section", { class: "piece" }, el("div", { class: "piece-top" }, marker(e), el("b", {}, e.no), el("span", {}, KIND[e.kind] || "Evidence"), stateTag(e)),
+      e.result && el("p", { class: "result" }, result(e)), (!e.spot || e.kind === "shoe") && what(e) && el("p", { class: "told" }, what(e)),
+      e.seen.length > 0 && el("ul", { class: "wrong" }, e.seen.map((w) => el("li", {}, w))), e.prints.length > 0 && e.kind !== "hand" && lifts(e),
+      e.result && e.kind !== "casing" && e.kind !== "print" && same(e.gun ? "Casings from this gun:" : ["tool", "bar"].includes(e.kind) ? "Same tool:" : e.kind === "shoe" ? "Same shoes:" : "Same DNA:", e.result.same), e.result?.tool && same(e.kind === "shoe" ? "Shoes on file:" : "The tool:", [e.result.tool]), guns,
+      e.gun && [el("p", {}, "Serial number ", el("a", { class: "serial", href: look(e.gun.serial) }, e.gun.serial), e.gun.cal && `, ${e.gun.cal}`), e.gun.file && el("p", {}, e.gun.file), e.gun.hot && el("p", { class: "hot" }, e.gun.hot), e.gun.back && el("p", {}, `Given back ${time(e.gun.back)}`)],
+      v && el("div", { class: "row" }, plate(v.plate), el("div", {}, el("b", {}, carName(v)), v.hot && el("p", { class: "hot" }, v.hot), v.owner && el("p", {}, "Registered to ", man(v.owner)), v.reg && el("p", {}, `Registration ${v.reg.toLowerCase()}`))), v?.wrong?.length > 0 && el("ul", { class: "wrong" }, v.wrong.map((w) => el("li", {}, w))),
+      e.name && el("p", {}, "Person: ", man(e.name)),
+      el("p", { class: "went" }, [went, e.by, !(c || home) && e.place].filter(Boolean).join(", ")),
+      c ? c.may && el("p", {}, word("Take out of this case", (b) => act({ action: "remove", id: c.id, no: e.no }, b)))
+        : own ? el("p", {}, "Case ", el("a", { class: "dr", href: `#${own.id}` }, own.id)) : !e.scene && el("div", { class: "actions" }, small("Open a case", () => newCase([e.no])), open.length > 0 && small("Add to a case", join)));
   }
-  function open(no, k = 0) {
-    const e = piece(no);
+  // everything of one door, window or drawer lies together
+  function spots(list) {
+    const out = new Map();
+    for (const e of [...list].sort((a, b) => a.at - b.at)) { const k = e.with || e.no; out.set(k, [...(out.get(k) || []), e]); }
+    return [...out.values()].map((l) => l.sort((a, b) => !!b.photo - !!a.photo));
+  }
+  // the light table: all photos to pick from, the chosen one big, and everything about it next to it. id = what it is remembered by
+  function makeBench(list, c, id, no) {
+    const groups = spots(list), all = groups.map((l) => { const f = l.flatMap((e) => Array.from({ length: e.photo ? Math.max(1, e.photos || 1) : 0 }, (_, i) => ({ e, photo: i + 1 }))); return f.length ? f : [{ e: l.find((e) => e.prints.length || e.gun) || l[0] }]; });
+    const btn = (cls, label, sign, d) => el("button", { class: cls, type: "button", "aria-label": label, onclick: () => step(d) }, sign);
+    const pic = el("div", { class: "view-pic" }), strip = el("div", { class: "bench-more" }), side = el("div", { class: "bench-side" }), prev = btn("view-step", "Previous", "‹", -1), next = btn("view-step is-next", "Next", "›", 1);
+    const short = (l) => { const m = l.map((e) => e.result && (e.result.name || matched(e)[0])).find(Boolean), k = [...new Set(l.filter((e) => e.kind !== "photo").map((e) => KIND[e.kind]))]; return [m && el("small", { class: "is-hit" }, m), el("small", {}, l[0].spot ? (k.length ? listed(k) : "Photo") : KIND[l[0].kind])]; };
+    const tiles = el("div", { class: "bench-tiles" }, groups.map((l, g) => el("button", { type: "button", onclick: () => put(g, 0, true) }, picture(l[0]), el("b", {}, l[0].spot || what(l[0]) || l[0].no), short(l))));
+    const box_ = el("section", { class: "bench", tabindex: "-1", "aria-label": "Evidence" }, el("div", { class: "bench-pic" }, pic, prev, next, strip), side, groups.length > 1 && tiles);
+    let g = -1, f = 0;
+    const has = (n) => groups.findIndex((l) => l.some((e) => e.no === n));
+    function put(G, F = 0, by) {
+      const fresh = G !== g;
+      [g, f] = [G, F];
+      const l = groups[g], some = all[g], x = some[f];
+      pic.replaceChildren(stage(x));
+      pic.classList.toggle("is-paper", !x.photo && (x.e.prints.length > 0));
+      if (fresh) {
+        side.replaceChildren(...[l[0].spot && el("h2", {}, l[0].spot), ...l.map((e) => pieceOf(e, c, !!id))].filter(Boolean));
+        side.scrollTop = 0;
+        strip.hidden = some.length < 2;
+        strip.replaceChildren(...some.map((y, n) => el("button", { type: "button", "aria-label": `Photo ${n + 1}`, onclick: () => put(g, n, true) }, picture(y.e, y.photo))));
+        [...tiles.children].forEach((b, n) => b.setAttribute("aria-current", String(n === g)));
+      }
+      [...strip.children].forEach((b, n) => b.setAttribute("aria-current", String(n === f)));
+      prev.disabled = g === 0 && f === 0;
+      next.disabled = g === groups.length - 1 && f === some.length - 1;
+      if (id) picked[id] = l[0].no;
+      for (const d of [1, -1]) { const y = some[f + d] || all[g + d]?.[0]; if (y?.photo) new Image().src = src(y.e, y.photo); }
+      if (by) history.replaceState(history.state?.over ? history.state : { page: true, of: shown }, "", `#${l[0].no}`);
+      if (by && box_.closest(".view")) { view.no = l[0].no; document.title = `${view.no} · LAPD · THE 213`; }
+    }
+    function step(d) { const some = all[g]; if (some[f + d]) put(g, f + d, true); else if (groups[g + d]) put(g + d, d < 0 ? all[g + d].length - 1 : 0, true); }
+    box_.addEventListener("keydown", (x) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[x.key]; if (d && !/^(INPUT|TEXTAREA|SELECT)$/.test(x.target.tagName)) { x.preventDefault(); step(d); } });
+    let from = null;
+    pic.addEventListener("touchstart", (x) => { from = x.touches.length === 1 ? x.touches[0].clientX : null; }, { passive: true });
+    pic.addEventListener("touchend", (x) => { const d = from === null ? 0 : x.changedTouches[0].clientX - from; from = null; if (Math.abs(d) > 50 && (window.visualViewport?.scale || 1) < 1.05) step(d < 0 ? 1 : -1); });
+    put(Math.max(0, has(no || picked[id])));
+    return { el: box_, has: (n) => has(n) >= 0, go: (n) => { if (has(n) !== g) put(has(n)); } };
+  }
+  // evidence that isn't on the page under it: the same light table, over the whole screen
+  function open(no) {
+    const e = piece(no), ring = view?.ring.includes(no) ? view.ring : document.querySelector(`[data-list~="${no}"]`)?.dataset.list.split(" ") || caseWith(e)?.items || (e.scene ? S.evidence.filter((x) => x.scene === e.scene).map((x) => x.no) : [no]);
+    if (view && view.no === no && view.fresh === S) return;
     if (!view) {
-      const btn = (cls, label, sign, fn) => el("button", { class: cls, type: "button", "aria-label": label, onclick: fn }, sign);
-      const v = view = { at: 0, all: [], ring: [], stage: el("div", { class: "view-pic" }), strip: el("div", { class: "view-strip" }), head: el("div", { class: "top" }), side: el("div", { class: "view-info" }), prev: btn("view-step", "Previous", "‹", () => step(-1)), next: btn("view-step is-next", "Next", "›", () => step(1)) };
-      v.box = el("dialog", { class: "view", "aria-label": "Evidence" }, el("div", { class: "view-left" }, el("div", { class: "view-stage" }, v.stage, v.prev, v.next), v.strip), el("div", { class: "view-side" }, el("div", { class: "view-head" }, v.head, btn("view-close", "Close", "×", leave)), v.side));
-      v.box.addEventListener("cancel", (x) => { x.preventDefault(); leave(); });
-      v.box.addEventListener("keydown", (x) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[x.key]; if (d) { x.preventDefault(); step(d); } });
-      let from = null;
-      v.stage.addEventListener("touchstart", (x) => { from = x.touches.length === 1 ? x.touches[0].clientX : null; }, { passive: true });
-      v.stage.addEventListener("touchend", (x) => { const d = from === null ? 0 : x.changedTouches[0].clientX - from; from = null; if (Math.abs(d) > 50 && (window.visualViewport?.scale || 1) < 1.05) step(d < 0 ? 1 : -1); });
-      document.body.append(v.box);
-      v.box.showModal();
-      v.box.querySelector(".view-close").focus({ preventScroll: true });
+      view = { base: depth, box: el("dialog", { class: "view", "aria-label": "Evidence" }) };
+      view.box.addEventListener("cancel", (x) => { x.preventDefault(); leave(); });
+      document.body.append(view.box);
+      view.box.showModal();
     }
-    const v = view;
-    if (!v.ring.includes(no)) v.ring = main.querySelector(`[data-list~="${no}"]`)?.dataset.list.split(" ") || caseWith(e)?.items || (e.scene ? S.evidence.filter((x) => x.scene === e.scene).map((x) => x.no).reverse() : [no]);
-    if (v.fresh !== S || !v.all.some((f) => f.e === e)) {
-      v.all = v.ring.map(piece).filter(Boolean).flatMap(frames);
-      v.strip.hidden = v.all.length < 2;
-      v.strip.replaceChildren(...v.all.map((f, n) => el("button", { type: "button", class: n && v.all[n - 1].e !== f.e ? "is-new" : null, "aria-label": f.photo > 1 ? `${f.e.no}, photo ${f.photo}` : f.e.no, onclick: () => step(n - v.at) }, picture(f.e, f.photo))));
-    }
-    const first = v.all.findIndex((f) => f.e === e);
-    v.at = first + Math.min(k, frames(e).length - 1);
-    if (v.no !== no || v.fresh !== S) {
-      v.head.replaceChildren(...[marker(e), el("h1", {}, no), stateTag(e), what(e) && el("p", {}, what(e))].filter(Boolean));
-      v.side.replaceChildren(...details(e));
-      if (v.no !== no) v.side.parentElement.scrollTop = v.box.scrollTop = 0;
-    }
-    [v.no, v.k, v.fresh] = [no, v.at - first, S];
-    v.stage.replaceChildren(stage(v.all[v.at]));
-    v.stage.classList.toggle("is-paper", !v.all[v.at].photo && e.prints.length > 0);
-    v.prev.disabled = v.at === 0;
-    v.next.disabled = v.at === v.all.length - 1;
-    [...v.strip.children].forEach((b, n) => b.setAttribute("aria-current", String(n === v.at)));
-    const on = v.strip.children[v.at];
-    if (on) v.strip.scrollLeft = on.offsetLeft - (v.strip.clientWidth - on.clientWidth) / 2;
-    for (const f of [v.all[v.at + 1], v.all[v.at - 1]]) if (f?.photo) new Image().src = src(f.e, f.photo);
+    Object.assign(view, { ring, no, fresh: S });
+    const b = makeBench(ring.map(piece).filter(Boolean), null, null, no);
+    view.box.replaceChildren(el("button", { class: "view-close", type: "button", "aria-label": "Close", onclick: leave }, "×"), b.el);
+    b.el.focus({ preventScroll: true });
     document.title = `${no} · LAPD · THE 213`;
   }
-  function step(d) {
-    const v = view, f = v?.all[v.at + d];
-    if (!f) return;
-    if (f.e.no !== v.no) history.replaceState(history.state, "", `#${f.e.no}`);
-    open(f.e.no, v.at + d - v.all.findIndex((x) => x.e === f.e));
-  }
-  // closed: where he was, not a page further
-  function leave() {
-    const d = history.state?.over;
-    if (d) return history.go(-d);
-    history.replaceState({ page: true }, "", `#${shown.replace(/^(lookup|person)\/(.*)$/, (_, a, b) => `${a}/${encodeURIComponent(b)}`)}`);
-    draw();
-  }
+  // closed: back to where he was, not a page further
+  const under = () => { history.replaceState({ page: true }, "", `#${shown}`); depth = 0; draw(); };
+  function leave() { const d = depth - (view?.base || 0); if (history.state?.over && d > 0) history.go(-d); else under(); }
+  function leaveSheet() { if (find) find.value = ""; if (history.state?.over) history.go(-depth); else under(); }
   function shut() { if (view) { view.box.close(); view.box.remove(); view = null; } }
+  function sheetTo(at, fresh) {
+    if (!at) { flap?.el.remove(); flap = null; document.body.classList.remove("has-sheet"); return; }
+    if (!flap) {
+      const body = el("div", { class: "sheet-in" });
+      flap = { body, el: el("aside", { class: "sheet", "aria-label": "Details" }, el("button", { class: "view-close", type: "button", "aria-label": "Close", onclick: leaveSheet }, "×"), body) };
+      document.body.append(flap.el);
+      document.body.classList.add("has-sheet");
+    }
+    if (!fresh && flap.at === at) return;
+    const top = flap.at === at ? flap.body.scrollTop : 0, was = main, [id, sub = ""] = at.split("/");
+    flap.at = at;
+    flap.el.classList.toggle("is-doc", id === "report");
+    main = flap.body;
+    try { if (id === "person") personPage(at.slice(7)); else if (id === "report") reportPage(sub); else if (id === "call") callPage(sub); else main.replaceChildren(...found(at.slice(7))); } finally { main = was; }
+    flap.body.scrollTop = top;
+  }
 
   // ---------- people ----------
 
@@ -375,13 +456,13 @@
   const SIDE = ["Suspect", "Arrested", "Person of interest"];
   // why this person is in a piece of evidence
   function tiesTo(e, name) {
-    return [e.result?.name === name && e.kind !== "cheek" && "DNA match", e.name === name && KIND[e.kind], matched(e).includes(name) && (e.gun ? "Fingerprint on the gun" : "Fingerprint match"), (e.car?.owner === name || e.from?.owner === name) && "Registered owner", owners(e) === name && "Gun registered to them"].filter(Boolean);
+    return [e.result?.name === name && e.kind !== "cheek" && (e.kind === "shoe" ? "Shoe print" : "DNA match"), e.name === name && KIND[e.kind], matched(e).includes(name) && (e.gun ? "Fingerprint on the gun" : "Fingerprint match"), (e.car?.owner === name || e.from?.owner === name) && "Registered owner", owners(e) === name && "Gun registered to them"].filter(Boolean);
   }
   function personOf(name) {
     const cases = S.cases.map((c) => ({ c, p: c.people.find((x) => x.name === name) })).filter((x) => x.p), items = S.evidence.map((e) => ({ e, why: tiesTo(e, name) })).filter((x) => x.why.length);
-    const files = [...S.cad.calls.flatMap((c) => [c.from?.name === name && { at: c.at, why: "Called 911", c }, c.persons.includes(name) && { at: c.at, why: "On the call", c }]), ...S.cad.reports.filter((r) => r.persons === name).map((r) => ({ at: r.at, why: "Victim", r })),
+    const files = [...S.cad.calls.flatMap((c) => [c.from?.name === name && { at: c.at, why: "Called 911", c }, c.persons.includes(name) && { at: c.at, why: "On the call", c }]), ...S.cad.reports.filter((r) => r.persons === name).map((r) => ({ at: r.at, why: r.type === "ARREST REPORT" ? "Arrested" : r.type === "BURGLARY" || r.type === "INVESTIGATIVE REPORT" ? "Victim" : "On a report", r })),
       ...S.cad.property.filter((p) => p.who === name).map((p) => ({ at: p.at, why: "Pawned", p }))].filter(Boolean).sort((a, b) => b.at - a.at);
-    return { name, cases, items, files, roles: [...new Set(cases.map((x) => x.p.role))], lab: items.some((x) => x.why.some((w) => /match|on the gun/.test(w))) };
+    return { name, cases, items, files, roles: [...new Set(cases.map((x) => x.p.role))], lab: items.some((x) => x.why.some((w) => /match|on the gun|Shoe print$/.test(w))) };
   }
   const FOLK = [["all", "All", () => true], ["side", "Suspects", (p) => p.lab || p.roles.some((r) => SIDE.includes(r))], ["wanted", "Wanted", (p) => wanted(p.name)], ["others", "Victims and witnesses", (p) => p.roles.some((r) => ["Victim", "Witness"].includes(r))]];
   const folks = () => S.folk ||= S.names.map(personOf).filter((p) => p.cases.length || p.items.length || p.files.some((x) => x.r || x.p?.hit));
@@ -392,8 +473,7 @@
         el("div", { class: "tags" }, wanted(p.name) && tag("Wanted", "bad"), p.roles.map(roleTag), !p.roles.length && p.lab && tag("Lab match", "wait")), el("p", {}, [p.cases.length && many(p.cases.length, "case"), p.items.length && many(p.items.length, "item"), !p.cases.length && !p.items.length && (p.files.some((x) => x.r) ? "Victim in a report" : "Pawned stolen property")].filter(Boolean).join(", ")))))) : none("Nobody here."));
   }
   function personPage(name) {
-    const back = el("a", { class: "back", href: "#people" }, "← All people");
-    if (!S.names.includes(name)) return main.replaceChildren(back, el("h1", {}, name), none("Nothing on record here."));
+    if (!S.names.includes(name)) return main.replaceChildren(el("h1", {}, name), none("Nothing on record here."));
     const r = S.people[name] || {}, P = personOf(name), told = P.cases.map((x) => x.p), dob = r.dob || told.map((p) => p.dob).find(Boolean), phones = [...new Set([r.phone, ...told.map((p) => p.phone)].filter(Boolean))];
     const why = new Map(P.items.map((x) => [x.e.no, x.why])), items = P.items.map((x) => x.e).sort((a, b) => b.at - a.at), cars = new Map(), guns = items.filter((e) => e.gun), others = new Map();
     for (const e of items) for (const v of [e.car, e.from]) if (v?.plate && v.owner === name && !cars.has(v.plate)) cars.set(v.plate, { v, e });
@@ -404,7 +484,7 @@
     form.addEventListener("submit", (e) => { e.preventDefault(); act({ action: "about", name, text: write.value }, form.querySelector("button")); });
     const open = S.cases.filter((c) => c.status === "open" && !c.people.some((p) => p.name === name));
     const join = () => ask("Add to a case", "Add", (d, b) => act({ action: "person", name, ...d }, b), field("Case", select("id", open.map((o) => ({ value: o.id, label: `${o.id}, ${o.type}, ${o.place}` })))), field("In this case", select("role", S.roles, P.lab ? "Suspect" : S.roles[0])));
-    main.replaceChildren(back,
+    main.replaceChildren(
       el("section", { class: "case-head person" }, face(name), el("div", {}, el("div", { class: "top" }, el("h1", {}, name), wanted(name) && tag("Wanted", "bad"), P.roles.map(roleTag)),
         facts([["Born", dob], r.sex && ["Sex", { M: "Male", F: "Female" }[r.sex] || r.sex], r.hgt && ["Height", feet(r.hgt)], r.wgt && ["Weight", pounds(r.wgt)], r.hair && ["Hair", shade(r.hair)], r.eyes && ["Eyes", shade(r.eyes)], ["Phone", phones.join(", ")], r.ol && ["License", [r.ol, r.license && r.license.toLowerCase()].filter(Boolean).join(", ")], ["Address", r.addr && link(r.addr.replace(/,.*/, ""))]]),
         open.length > 0 && el("div", { class: "actions" }, small("Add to a case", join)))),
@@ -442,9 +522,9 @@
     const tie = (a, b, text) => { if (a === b || !cards.has(a) || !cards.has(b)) return; const k = [a, b].sort().join("|"), had = out.get(k); if (!had) out.set(k, { a, b, text: [text] }); else if (!had.text.includes(text)) had.text.push(text); };
     for (const e of items) {
       const me = `e:${e.no}`, v = e.from?.plate && (car(e.from.plate) ? `e:${car(e.from.plate)}` : `v:${e.from.plate}`);
-      if (e.result?.name) tie(me, `p:${e.result.name}`, e.kind === "cheek" ? "DNA taken" : "DNA match"); else for (const no of e.result?.same || []) tie(me, `e:${no}`, e.gun ? "Fired by this gun" : ["tool", "bar"].includes(e.kind) ? "Same tool" : "Same DNA");
-      if (e.result?.tool) tie(me, `e:${e.result.tool}`, "Made with this tool");
-      if (e.name && e.name !== e.result?.name) tie(me, `p:${e.name}`, e.kind === "hand" ? "Fingerprints taken" : "DNA taken");
+      if (e.result?.name) tie(me, `p:${e.result.name}`, e.kind === "cheek" ? "DNA taken" : e.kind === "shoe" ? "Shoe print" : "DNA match"); else for (const no of e.result?.same || []) tie(me, `e:${no}`, e.gun ? "Fired by this gun" : ["tool", "bar"].includes(e.kind) ? "Same tool" : e.kind === "shoe" ? "Same shoes" : "Same DNA");
+      if (e.result?.tool) tie(me, `e:${e.result.tool}`, e.kind === "shoe" ? "These shoes" : "Made with this tool");
+      if (e.name && e.name !== e.result?.name) tie(me, `p:${e.name}`, e.kind === "hand" ? "Fingerprints taken" : e.kind === "sole" ? "Shoe prints taken" : "DNA taken");
       for (const n of matched(e)) tie(me, `p:${n}`, "Fingerprint match");
       for (const g of e.result?.guns || []) if (g.gun) tie(me, `e:${g.gun}`, "Fired by this gun"); else for (const no of g.same) tie(me, `e:${no}`, "Same gun");
       if (v) tie(me, v, "Lifted here");
@@ -462,7 +542,7 @@
     rows(items.slice(0, half), 52); rows(of("person", "car"), 96); rows([...items.slice(half), ...of("case")], 52); rows(of("note"), 52);
     for (const n of l) if (at[n.key]) [n.x, n.y] = at[n.key];
   }
-  function boardPage(c) {
+  function boardPage(c, host) {
     const cards = cardsOf(c), off = c.board.off.filter((k) => cards.has(k)), gone = off.map((k) => cards.get(k)), V = (table_[c.id] ||= { z: 0, x: 0, y: 0 });
     for (const k of off) cards.delete(k);
     hangAll(cards, c.board.at);
@@ -524,7 +604,7 @@
       measure();
       frame.scrollLeft = mx * V.z / old - frame.clientWidth / 2; frame.scrollTop = my * V.z / old - frame.clientHeight / 2;
     }
-    main.replaceChildren(el("div", { class: "title board-title" }, el("div", {}, el("a", { class: "back", href: `#${c.id}` }, `← DR ${c.id}`), el("h1", {}, c.type)), el("div", { class: "actions" }, small("Connect", () => say()), small("Add a note", addNote), gone.length > 0 && small(`Put back (${gone.length})`, putBack),
+    host.replaceChildren(el("div", { class: "head" }, el("h2", {}, "Board"), el("div", { class: "actions" }, small("Connect", () => say()), small("Add a note", addNote), gone.length > 0 && small(`Put back (${gone.length})`, putBack),
       el("span", { class: "zoom" }, el("button", { class: "btn btn-small btn-plain", type: "button", "aria-label": "Zoom out", onclick: () => zoom(1 / 1.25) }, "−"), el("button", { class: "btn btn-small btn-plain", type: "button", "aria-label": "Zoom in", onclick: () => zoom(1.25) }, "+")))), frame);
     if (!V.z) V.z = Math.max(.62, Math.min(1.1, (frame.clientWidth - 2) / WIDE));
     const first = V.seen !== true;
@@ -582,7 +662,7 @@
   const plain = (t) => (/^[A-Z]{2,4}$/.test(t) ? t : upper((t || "").toLowerCase())), named = (s) => (s || "").toLowerCase().replace(/(^| )[a-z]/g, (x) => x.toUpperCase());
   const live = (i) => i.open && tag("Open", "wait");
   const callRow = (i) => el("tr", { onclick: (e) => { if (!e.target.closest("a")) location.hash = `call/${i.num}`; } }, el("td", {}, el("a", { class: "dr", href: `#call/${i.num}` }, i.type), live(i), el("small", {}, i.num)), el("td", {}, i.loc, i.text && el("small", {}, i.text.slice(0, 110))), el("td", {}, i.from?.name?.includes(" ") && !i.from.phone.startsWith("(800)") ? man(i.from.name) : i.from?.name || el("span", { class: "muted" }, "None"), i.from?.phone && el("small", {}, i.from.phone)), el("td", {}, time(i.at)));
-  const reportRow = (r) => { const c = caseFor(r); return el("tr", { onclick: (e) => { if (!e.target.closest("a")) location.hash = `report/${r.dr}`; } }, el("td", {}, toReport(r.dr), el("small", {}, plain(r.type))), el("td", {}, /^LOCATION: (.+)$/m.exec(r.text)?.[1] || S.cad.calls.find((i) => i.num === r.inc)?.loc || el("span", { class: "muted" }, "None"), r.persons && el("small", {}, r.persons)), el("td", {}, c ? el("a", { href: `#${c.id}` }, `DR ${c.id}`) : el("span", { class: "muted" }, "No case")), el("td", {}, time(r.at), el("small", {}, named(r.by)))); };
+  const reportRow = (r) => { const c = caseFor(r); return el("tr", { onclick: (e) => { if (!e.target.closest("a")) location.hash = `report/${r.dr}`; } }, el("td", {}, toReport(r.dr), el("small", {}, plain(r.type))), el("td", {}, placeOf(r) || S.cad.calls.find((i) => i.num === r.inc)?.loc || el("span", { class: "muted" }, "None"), r.persons && el("small", {}, r.persons)), el("td", {}, c ? el("a", { href: `#${c.id}` }, `DR ${c.id}`) : el("span", { class: "muted" }, "No case")), el("td", {}, time(r.at), el("small", {}, named(r.by)))); };
   const goodsRow = (p) => el("tr", { onclick: () => { location.hash = look(p.key).slice(1); } }, el("td", {}, el("a", { class: "serial", href: look(p.key) }, p.key)), el("td", {}, p.text || p.desc.replace(/ DR \d{9}$/, ""), p.who && el("small", {}, p.status === "PAWNED" ? "Pawned by " : "Registered to ", man(p.who))), el("td", {}, tag(p.hit ? "Pawned, stolen" : upper((p.status || "").toLowerCase()), p.hit || p.status === "STOLEN" ? "bad" : "")), el("td", {}, p.dr || p.hit ? toReport(p.dr || p.hit) : p.by, el("small", {}, p.date)));
   const sheet = (heads, rows) => el("div", { class: "table-box" }, el("table", { class: "table" }, el("thead", {}, el("tr", {}, heads.map((h) => el("th", {}, h)))), el("tbody", {}, rows)));
   const DESK = { reports: ["Reports", ["DR number", "Location", "Case", "Taken"], reportRow], calls: ["Calls", ["Call", "Location", "Caller", "Received"], callRow], property: ["Property", ["Serial number or mark", "Property", "Status", "Report"], goodsRow] };
@@ -592,21 +672,21 @@
       some.length ? sheet(heads, some.map(row)) : none("Nothing here yet."));
   }
   function reportPage(n) {
-    const r = S.cad.reports.find((x) => x.dr === n), back = el("a", { class: "back", href: "#computer" }, "← Police computer");
-    if (!r) return main.replaceChildren(back, el("h1", {}, dr(n)), none("This report isn't here anymore."));
+    const r = S.cad.reports.find((x) => x.dr === n);
+    if (!r) return main.replaceChildren(el("h1", {}, dr(n)), none("This report isn't here anymore."));
     const c = caseFor(r), i = S.cad.calls.find((x) => x.num === r.inc), goods = S.cad.property.filter((p) => p.dr === n), pawned = S.cad.property.filter((p) => p.hit === n);
-    main.replaceChildren(back, el("section", { class: "case-head" }, el("div", { class: "top" }, el("h1", {}, `DR ${dr(n)}`)), el("h2", {}, plain(r.type)), facts([["Taken", time(r.at)], ["By", [named(r.by), r.serial].filter(Boolean).join(", ")], ["Incident", r.inc && toCall(r.inc)], r.persons && ["Person", r.persons.includes(" ") ? man(r.persons) : r.persons]]),
+    main.replaceChildren(el("section", { class: "case-head" }, el("div", { class: "top" }, el("h1", {}, `DR ${dr(n)}`)), el("h2", {}, [plain(r.type), r.type !== "BURGLARY" && r.f?.crime].filter(Boolean).join(", ")), facts([["Taken", time(r.at)], ["By", [named(r.by), r.serial].filter(Boolean).join(", ")], ["Incident", r.inc && toCall(r.inc)], r.persons && ["Person", r.persons.includes(" ") ? man(r.persons) : r.persons]]),
       el("div", { class: "actions" }, c ? el("a", { class: "btn btn-small", href: `#${c.id}` }, `Case ${c.id}`) : small("Open a case", () => newCase(S.evidence.filter((e) => r.inc && e.inc === r.inc && !caseWith(e)).map((e) => e.no), r)))),
-      el("div", { class: "cols" }, el("div", {}, box("Report", null, el("p", { class: "write is-typed" }, r.text || "Nothing written."))), el("div", {},
+      box("Report", null, paper(r)), el("div", { class: "cols" }, el("div", {},
         pawned.length > 0 && el("section", { class: "box alarm" }, pawned.map((p) => el("p", {}, el("b", {}, "Pawned: "), p.text || p.key, ", by ", man(p.who), `, ${p.by}, ${p.date}`))),
         goods.length > 0 && box("With a serial number or mark", null, goods.map((p) => el("div", { class: "row" }, el("div", {}, el("b", {}, el("a", { class: "serial", href: look(p.key) }, p.key)), el("p", {}, p.desc.replace(/ DR \d{9}$/, "")))))),
         i && box("Call", null, el("div", { class: "row" }, el("div", {}, el("b", {}, toCall(i.num)), el("p", {}, [i.type, i.loc, time(i.at)].join(", "))))))));
   }
   function callPage(n) {
-    const i = S.cad.calls.find((x) => x.num === n), back = el("a", { class: "back", href: "#computer" }, "← Police computer");
-    if (!i) return main.replaceChildren(back, el("h1", {}, n), none("This call isn't here anymore."));
+    const i = S.cad.calls.find((x) => x.num === n);
+    if (!i) return main.replaceChildren(el("h1", {}, n), none("This call isn't here anymore."));
     const c = S.cases.find((x) => x.incs.includes(n)), reps = S.cad.reports.filter((r) => r.inc === n), items = S.evidence.filter((e) => e.inc === n), open = S.cases.filter((x) => x.status === "open");
-    main.replaceChildren(back, el("section", { class: "case-head" }, el("div", { class: "top" }, el("h1", {}, i.type), live(i)), el("h2", {}, i.loc), facts([["Incident", i.num], ["Received", time(i.at)], ["Caller", i.from?.name?.includes(" ") && !i.from.phone.startsWith("(800)") ? man(i.from.name) : i.from?.name], i.from?.phone && ["Phone", i.from.phone], ["Units", i.units.join(", ")], i.dispo.length > 0 && ["Result", i.dispo.map((d) => upper(d.toLowerCase())).join(", ")]]),
+    main.replaceChildren(el("section", { class: "case-head" }, el("div", { class: "top" }, el("h1", {}, i.type), live(i)), el("h2", {}, i.loc), facts([["Incident", i.num], ["Received", time(i.at)], ["Caller", i.from?.name?.includes(" ") && !i.from.phone.startsWith("(800)") ? man(i.from.name) : i.from?.name], i.from?.phone && ["Phone", i.from.phone], ["Units", i.units.join(", ")], i.dispo.length > 0 && ["Result", i.dispo.map((d) => upper(d.toLowerCase())).join(", ")]]),
       el("div", { class: "actions" }, c ? el("a", { class: "btn btn-small", href: `#${c.id}` }, `Case ${c.id}`) : open.length > 0 && small("Add to a case", () => ask("Add to a case", "Add", (d, b) => { const o = S.cases.find((x) => x.id === d.id); return act({ action: "incident", id: o.id, incident: n }, b); }, field("Case", select("id", open.map((o) => ({ value: o.id, label: `${o.id}, ${o.type}, ${o.place}` })))))))),
       el("div", { class: "cols" }, el("div", {}, box("Caller said", null, el("p", { class: "write is-typed" }, i.text || "Nothing.")), items.length > 0 && box("Evidence", null, el("div", { class: "items", "data-list": nos(items) }, items.map((e) => card(e, true))))), el("div", {},
         reps.length > 0 && box("Reports", null, reps.map((r) => el("div", { class: "row" }, el("div", {}, el("b", {}, toReport(r.dr)), el("p", {}, plain(r.type)))))),
@@ -617,19 +697,6 @@
   // ---------- lookup ----------
 
   const words = (...a) => a.flat().filter(Boolean).join(" ").toLowerCase();
-  function lookupPage(q) {
-    const field = el("input", { type: "search", value: q, placeholder: "Name, plate, serial number, address, phone or number", "aria-label": "Look up", autocomplete: "off" });
-    let timer;
-    const go = () => { const to = field.value.trim() ? look(field.value.trim()) : "#lookup"; if (location.hash !== to) { history.replaceState({ page: true }, "", to); shown = decodeURIComponent(to.slice(1)); fill(field.value.trim()); } };
-    field.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(go, 160); });
-    const form = el("form", { class: "look", role: "search" }, field), out = el("div", {});
-    form.addEventListener("submit", (e) => { e.preventDefault(); go(); });
-    const fill = (text) => out.replaceChildren(...found(text));
-    main.replaceChildren(el("div", { class: "title" }, el("h1", {}, "Lookup")), form, out);
-    fill(q);
-    field.focus();
-    field.setSelectionRange(q.length, q.length);
-  }
   function found(q) {
     const list = q.toLowerCase().split(/\s+/).filter(Boolean), hit = (t) => list.length > 0 && list.every((w) => t.includes(w)), bare = q.toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (!list.length) return [];
@@ -641,7 +708,7 @@
       for (const v of c.cars) car(v.plate).lines.push(["In ", el("a", { href: `#${c.id}` }, `DR ${c.id}`), `, ${c.type}`]);
     }
     for (const e of S.evidence) {
-      if (e.result?.name) { const x = person(e.result.name); if (e.kind === "cheek") x.info.push("DNA on file"); else x.lines.push(["DNA match, ", el("a", { href: `#${e.no}` }, e.no), `, ${e.place || ""}`]); }
+      if (e.result?.name) { const x = person(e.result.name); if (e.kind === "cheek") x.info.push("DNA on file"); else x.lines.push([e.kind === "shoe" ? "Shoe print, " : "DNA match, ", el("a", { href: `#${e.no}` }, e.no), `, ${e.place || ""}`]); }
       const at = [el("a", { href: `#${e.no}` }, e.no), `, ${e.place || ""}`];
       if (e.kind === "hand" && e.name) person(e.name).info.push("Fingerprints on file");
       for (const name of matched(e)) person(name).lines.push([e.gun ? `Fingerprint on a gun (${e.gun.label}, ${e.gun.serial}), ` : `Fingerprint match, ${listed(e.prints.filter((_, i) => e.result.prints[i]?.name === name).flatMap((p) => p.where))}, `, ...at]);
@@ -670,7 +737,8 @@
 
   const login = (label, kind) => el("a", { class: kind, href: `${API}/login?to=evidence`, onclick: () => { if (location.hash) sessionStorage.setItem("evidence-page", location.hash); } }, label);
   function gate() {
-    nav.hidden = true;
+    find.hidden = nav.hidden = true;
+    main = root;
     const failed = new URLSearchParams(location.search).get("login");
     const card = (heading, ...kids) => main.replaceChildren(el("section", { class: "gate" }, el("h1", {}, heading), ...kids));
     const other = () => el("p", { class: "gate-other" }, `Logged in as ${S.me.discord}. `, login("Use another account"));
@@ -679,24 +747,44 @@
     card("No access yet", el("p", {}, "You get in here as soon as you're in the officer portal."), el("a", { class: "btn", href: "https://lapd.the213.org/portal.html" }, "Officer portal"), other());
   }
 
-  // the page itself stays as it is while evidence is open over it. fresh = something changed, everything again
+  // people, reports, calls and the lookup come as a flap over the page, evidence on the page itself when it is there. fresh = something changed, everything again
+  const OVER = /^(person|report|call|lookup)\//;
   function draw(fresh) {
     who.replaceChildren(...(S.me?.name ? [el("span", {}, S.me.name), el("button", { class: "link", type: "button", onclick: logout }, "Log out")] : []));
     if (S.step !== "in") return gate();
-    const at = decodeURIComponent(location.hash.slice(1)) || "cases", e = S.evidence.find((x) => x.no === at.toUpperCase()), to = e ? history.state?.under ?? shown ?? (caseWith(e)?.id || "evidence") : at;
-    if (!e) shut();
+    let at = decodeURIComponent(location.hash.slice(1)) || "cases";
+    if (at === "lookup") at = "cases";
+    at = at.replace(/\/board$/, "");
+    const e = piece(at.toUpperCase()), over = !e && OVER.test(at), st = history.state, on = over ? at : e ? (st ? (st.over ? st.sheet : null) : flap?.at) : null;
+    const r = over && at.startsWith("report/") && S.cad.reports.find((x) => x.dr === at.slice(7)), home = () => (e ? caseWith(e)?.id || (e.scene ? `scene/${e.scene}` : "evidence") : r && caseFor(r)?.id) || "cases";
+    const to = e || over ? st?.under ?? st?.of ?? shown ?? home() : at;
     if (fresh || to !== shown) page(to);
-    if (e) open(e.no, view?.no === e.no ? view.k : 0); else document.title = title;
+    sheetTo(on, fresh);
+    if (e && !on && bench?.has(e.no)) { shut(); bench.go(e.no); } else if (e) open(e.no); else shut();
+    if (!e) document.title = title;
   }
   function page(at) {
-    const [id, sub] = at.split("/"), c = S.cases.find((x) => x.id === id), board = !!c && sub === "board", on = id === "evidence" ? "evidence" : ["computer", "call", "report"].includes(id) ? "computer" : id === "lookup" ? "lookup" : id === "people" || id === "person" ? "people" : "cases", name = id === "person" ? at.slice(7) : "";
+    const [id] = at.split("/"), c = S.cases.find((x) => x.id === id), on = ["evidence", "computer", "people"].includes(id) ? id : "cases";
     shown = at;
-    nav.replaceChildren(...[["cases", "Cases", S.cases.filter((x) => x.status === "open").length], ["people", "People", folks().length], ["evidence", "Evidence", S.evidence.length], ["computer", "Police computer"], ["lookup", "Lookup"]].map(([k, label, n]) => el("a", { href: `#${k}`, "aria-current": k === on ? "page" : null }, label, n !== undefined && el("i", {}, n))));
-    nav.hidden = false;
-    main.classList.toggle("is-board", board);
-    title = `${board ? `Board ${c.id}` : c ? `DR ${c.id}` : name || (id === "report" && `DR ${dr(sub || "")}`) || { computer: "Police computer", evidence: "Evidence", lookup: "Lookup", people: "People", cases: "Investigations" }[on]} · LAPD · THE 213`;
-    if (board) boardPage(c); else if (c) casePage(c); else if (name) personPage(name); else if (on === "people") peoplePage(); else if (on === "evidence") evidencePage(); else if (id === "report") reportPage(sub || ""); else if (id === "call") callPage(sub || ""); else if (on === "computer") deskPage(); else if (on === "lookup") lookupPage(at.slice(7)); else casesPage();
+    bench = null;
+    main = root;
+    find.hidden = nav.hidden = false;
+    nav.replaceChildren(...[["cases", "Cases", S.cases.filter((x) => x.status === "open").length], ["people", "People", folks().length], ["evidence", "Evidence", S.evidence.length], ["computer", "Police computer"]].map(([k, label, n]) => el("a", { href: `#${k}`, "aria-current": k === on ? "page" : null }, label, n !== undefined && el("i", {}, n))));
+    root.classList.toggle("is-work", on === "cases");
+    title = `${c ? `DR ${c.id}` : { computer: "Police computer", evidence: "Evidence", people: "People", cases: "Investigations" }[on]} · LAPD · THE 213`;
+    if (on === "people") peoplePage(); else if (on === "evidence") evidencePage(); else if (on === "computer") deskPage(); else work(at);
   }
+  let wait;
+  const seek = () => {
+    const text = find.value.trim(), busy = flap?.at.startsWith("lookup/");
+    if (!text) return busy && leaveSheet();
+    if (!busy) { location.hash = look(text); return; }
+    history.replaceState(history.state, "", look(text));
+    sheetTo(`lookup/${text}`);
+  };
+  find.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(seek, 180); });
+  find.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(wait); seek(); } });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && flap && !view && !document.querySelector("dialog[open]")) { e.preventDefault(); leaveSheet(); } });
 
   async function logout() {
     try { await fetch(`${API}/portal/do`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "logout" }) }); } finally { location.assign("./"); }
@@ -705,22 +793,27 @@
     try {
       const out = await call("evidence"), same = quiet && JSON.stringify({ ...out, go: 0 }) === JSON.stringify({ ...S, go: 0 });
       // somebody who is writing or looking something up isn't interrupted
-      if (quiet && (same || held || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || [...main.querySelectorAll("textarea")].some((t) => t.value))) return;
+      if (quiet && (same || held || document.querySelector("dialog[open]") || (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && document.activeElement !== find) || [...document.querySelectorAll("textarea")].some((t) => t.value))) return;
       S = out;
       draw(true);
     } catch (e) { if (!quiet) main.replaceChildren(none(e.message)); }
   }
   history.scrollRestoration = "manual";
-  addEventListener("click", (e) => { if (e.target.closest?.(".back")) back = true; }, true);
   addEventListener("hashchange", () => {
-    if (!S) return;
-    const was = shown, over = view ? view.over || 0 : 0;
+    if (!S || S.step !== "in") return;
+    const was = shown, from = depth, seen = !!view, base = view?.base;
     pos[was] = scrollY;
     draw();
-    if (shown !== was) scrollTo(0, view || back || history.state?.page ? pos[shown] || 0 : 0);
-    if (view) { if (!history.state?.over) history.replaceState({ over: over + 1, under: shown }, ""); view.over = history.state.over; return; }
+    if (shown !== was) scrollTo(0, history.state?.page ? pos[shown] || 0 : 0);
+    if (view || flap) {
+      if (!history.state?.over) history.replaceState({ over: from + 1, under: shown, sheet: flap?.at || null, base: view ? (seen ? base : from) : 0 }, "");
+      depth = history.state.over;
+      if (view) view.base = history.state.base;
+      return;
+    }
+    depth = 0;
     if (!history.state?.page) history.replaceState({ page: true }, "");
-    back = false;
+    if (bench && shown === was && /^#E\d/.test(location.hash)) root.querySelector(".bench")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
   const before = sessionStorage.getItem("evidence-page");
   if (before) { sessionStorage.removeItem("evidence-page"); if (!location.hash) history.replaceState(null, "", before); }
