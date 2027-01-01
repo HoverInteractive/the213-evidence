@@ -329,3 +329,7 @@ html:has(.view[open]) { overflow: hidden; }
   .view-pic .lifts figure { flex: none; width: 160px; }
 }
 @media (max-width: 640px) { .wrap { padding-inline: 16px; } .suite { padding-inline: 16px; } .box { padding: 18px; } .top h1 { font-size: 27px; } .two { grid-template-columns: 1fr; gap: 0; } .case-head { padding: 18px; } .case-head .facts { grid-template-columns: 1fr 1fr; } .loose { grid-template-columns: 1fr; } .table thead { display: none; } .table, .table tbody, .table tr, .table td { display: block; } .table tr { padding: 14px 16px; border-top: 1px solid var(--line); } .table td, .table td:first-child { padding: 2px 0; border: 0; } }
+.row.is-mid { align-items: center; }
+.write.is-typed { font: 500 15px/1.65 ui-monospace, Consolas, monospace; }
+.table .tag { margin-left: 0; }
+.table .dr + .tag { margin-left: 8px; }
